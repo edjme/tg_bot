@@ -1,51 +1,43 @@
-# # import requests
-# # from .config import TG_BOT_TOKEN, TG_CHANNEL
+from __future__ import annotations
 
-# # def post_to_telegram(item):
-# #     caption = f"{item['title']}\nЦена: {item['price']} ₽\nСсылка: {item['affiliate_url']}"
-# #     img = requests.get(item["image_url"], timeout=20).content
-# #     requests.post(f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
-# #                   data={"chat_id": TG_CHANNEL, "caption": caption},
-# #                   files={"photo": img})
+import os
+from typing import Dict
 
-# # bot/telegram_api.py
-# import requests
-# from .config import TG_BOT_TOKEN, TG_CHANNEL
-# from .http_utils import get_bytes
-
-
-# def post_to_telegram(item):
-#     caption = f"{item['title']}\nЦена: {item['price']} ₽\nСсылка: {item['affiliate_url']}"
-#     img_bytes = (
-#         get_bytes(item["image_url"], timeout=25)
-#         if item["image_url"].startswith("http")
-#         else open(item["image_url"], "rb").read()
-#     )
-#     requests.post(f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
-#                   data={"chat_id": TG_CHANNEL, "caption": caption},
-#                   files={"photo": ("image.jpg", img_bytes)})
-
-# bot/telegram_api.py
 import requests
+
 from .config import TG_BOT_TOKEN, TG_CHANNEL
 from .http_utils import get_bytes
 
-API = f"https://api.telegram.org/bot{TG_BOT_TOKEN}"
+API = f"https://api.telegram.org/bot{TG_BOT_TOKEN}" if TG_BOT_TOKEN else None
 
-def post_to_telegram(item):
-    caption = f"{item['title']}\nЦена: {item['price']} ₽\nСсылка: {item['affiliate_url']}"
-    img_bytes = (
-        get_bytes(item["image_url"], timeout=25)
-        if item["image_url"].startswith("http")
-        else open(item["image_url"], "rb").read()
+
+def post_to_telegram(item: Dict) -> Dict:
+    if not TG_BOT_TOKEN or not TG_CHANNEL:
+        raise RuntimeError("Telegram credentials are not configured")
+
+    caption = (
+        f"{item['title']}\nЦена: {item['price']} ₽\nСсылка: {item['affiliate_url']}"
     )
-    r = requests.post(
+    image_src = item.get("image_url", "")
+    if not image_src:
+        raise ValueError("Item does not contain image_url")
+
+    if image_src.startswith("http"):
+        img_bytes = get_bytes(image_src, timeout=25)
+    else:
+        if not os.path.exists(image_src):
+            raise FileNotFoundError(f"Image not found: {image_src}")
+        with open(image_src, "rb") as fh:
+            img_bytes = fh.read()
+
+    resp = requests.post(
         f"{API}/sendPhoto",
         data={"chat_id": TG_CHANNEL, "caption": caption},
-        files={"photo": ("image.jpg", img_bytes)}
+        files={"photo": ("image.jpg", img_bytes)},
+        timeout=25,
     )
-    r.raise_for_status()
-    data = r.json()
+    resp.raise_for_status()
+    data = resp.json()
     if not data.get("ok"):
         raise RuntimeError(f"Telegram API error: {data}")
-    return data  # вернём ответ, чтобы main мог красиво сообщить
+    return data
